@@ -1,6 +1,6 @@
 package main
 
-import "wca-competitor-list/generater"
+import "cubing-check-in-sheets/generater"
 
 // view is what the GitHub Pages site gets back for a competition: the
 // Result without the PDF rows, plus the links it shows.

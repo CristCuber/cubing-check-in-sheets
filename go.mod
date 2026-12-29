@@ -1,4 +1,4 @@
-module wca-competitor-list
+module cubing-check-in-sheets
 
 go 1.19
 

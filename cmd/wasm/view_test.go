@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"wca-competitor-list/generater"
+	"cubing-check-in-sheets/generater"
 )
 
 func TestNewView(t *testing.T) {

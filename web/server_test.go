@@ -13,7 +13,7 @@ import (
 	"sync"
 	"testing"
 
-	"wca-competitor-list/generater"
+	"cubing-check-in-sheets/generater"
 )
 
 // fakeGen stands in for generater.Gen and counts the calls per id.
