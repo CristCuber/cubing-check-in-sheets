@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -25,7 +26,9 @@ func (f *fakeGen) Generate(id string) (*generater.Result, error) {
 	f.mu.Lock()
 	f.calls[id]++
 	f.mu.Unlock()
-	row := func(id, wcaID, name string) []string { return []string{id, wcaID, name, "Male", "TH", "", ""} }
+	row := func(id, wcaID, name string) generater.Row {
+		return generater.Row{ID: id, WCAID: wcaID, Name: name, Gender: "Male", Country: "TH"}
+	}
 	switch id {
 	case "TestOpen2026":
 	case "NoFirstTimer2026": // no first-timers, one returner, one wrong name
@@ -34,9 +37,19 @@ func (f *fakeGen) Generate(id string) (*generater.Result, error) {
 			Files: []generater.File{
 				{Key: "first-timer", Label: "First-timer", Name: id + "-check-in-first-timer.pdf"},
 				{Key: "returner", Label: "Returner", Name: id + "-check-in-returner.pdf",
-					Rows: [][]string{row("3", "2015SMIT01", "Carl Smith")}},
+					Rows: []generater.Row{row("3", "2015SMIT01", "Carl Smith")}},
 			},
 			NameIssues: []generater.NameIssue{{RegistrantID: 4, Name: "Mono", Problem: "No surname", Fix: "Add the surname"}},
+		}, nil
+	case "OnlyToFix2026": // the only first-timer has a wrong name
+		issues := []generater.NameIssue{{RegistrantID: 4, Name: "Mono", Problem: "No surname", Fix: "Add the surname"}}
+		return &generater.Result{
+			CompetitionID: id,
+			Files: []generater.File{
+				{Key: "first-timer", Label: "First-timer", Name: id + "-check-in-first-timer.pdf", ToFix: issues},
+				{Key: "returner", Label: "Returner", Name: id + "-check-in-returner.pdf"},
+			},
+			NameIssues: issues,
 		}, nil
 	case "NoOne2026": // nobody accepted yet
 		return &generater.Result{
@@ -53,14 +66,15 @@ func (f *fakeGen) Generate(id string) (*generater.Result, error) {
 		CompetitionID: "TestOpen2026",
 		Files: []generater.File{
 			{Key: "first-timer", Label: "First-timer", Name: "TestOpen2026-check-in-first-timer.pdf",
-				Rows: [][]string{row("1", "", "Anna Smith"), row("2", "", "Bea Brown")}},
+				Rows: []generater.Row{row("1", "", "Anna Smith"), row("2", "", "Bea Brown")}},
 			{Key: "returner", Label: "Returner", Name: "TestOpen2026-check-in-returner.pdf",
-				Rows: [][]string{row("3", "2015SMIT01", "Carl Smith")}},
+				Rows: []generater.Row{row("3", "2015SMIT01", "Carl Smith")}},
 		},
 		NameIssues: []generater.NameIssue{
 			{RegistrantID: 4, Name: "Mono", Problem: "No surname", Fix: "Add the surname after the first name"},
 			{RegistrantID: 5, Name: "<script>alert(1)</script> X", Problem: "Incorrect capitalization", Fix: "Fix it"},
 		},
+		WaitMinutes: 1,
 	}, nil
 }
 
@@ -136,10 +150,21 @@ func TestIndexWithCompetition(t *testing.T) {
 		assertContains(t, body,
 			"<h2>2 first-timer names must be fixed on the WCA website first</h2>",
 			`<div class="scroll"><table>`,
-			"not in the check-in files", "Mono", "No surname", "Add the surname after the first name",
+			"end of the first-timer list", "Mono", "No surname", "Add the surname after the first name",
 			`href="https://www.worldcubeassociation.org/competitions/TestOpen2026"`,
 			`href="https://www.worldcubeassociation.org/competitions/TestOpen2026/edit/registrations"`,
-			"Edit registrations on WCA")
+			"Edit registrations on WCA", "It can take about 1 minute to show up here",
+			"data-recheck-status", "data-recheck-next", "data-recheck-now")
+	})
+
+	t.Run("the result has a version, for the check that runs by itself", func(t *testing.T) {
+		if !regexp.MustCompile(`<div id="result" data-version="[0-9a-z]+" data-loaded="[0-9]{13}">`).MatchString(body) {
+			t.Error("the result has no version or load time")
+		}
+		assertContains(t, body, `<script src="assets/recheck.js" defer></script>`)
+		if failed := get(t, h, "/?id=NoSuchComp").Body.String(); strings.Contains(failed, "data-version") {
+			t.Error("a page without a competition has a version")
+		}
 	})
 
 	t.Run("names are HTML-escaped", func(t *testing.T) {
@@ -175,6 +200,15 @@ func TestIndexEmptyFile(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A list with only names to fix can still be previewed and downloaded.
+func TestIndexOnlyToFix(t *testing.T) {
+	h, _ := newTestServer()
+	assertContains(t, get(t, h, "/?id=OnlyToFix2026&refresh=1").Body.String(),
+		`0 <span>competitors + 1 to fix</span>`, "Download both",
+		`<iframe src="/pdf?id=OnlyToFix2026&file=first-timer"`,
+		`href="/pdf?id=OnlyToFix2026&file=first-timer&download=1"`)
 }
 
 func TestIndexNoCompetitors(t *testing.T) {
@@ -224,8 +258,9 @@ func TestAssets(t *testing.T) {
 	body := get(t, h, "/").Body.String()
 	assertContains(t, body, `<link rel="stylesheet" href="assets/style.css">`, `<script src="assets/theme.js"></script>`)
 	for path, want := range map[string]string{
-		"/assets/style.css": "--accent-fill",
-		"/assets/theme.js":  "data-set-theme",
+		"/assets/style.css":  "--accent-fill",
+		"/assets/theme.js":   "data-set-theme",
+		"/assets/recheck.js": "createRecheck",
 	} {
 		rec := get(t, h, path)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{if .Result}}{{.Result.CompetitionID}} · {{end}}WCA Competitor List</title>
 <script src="assets/theme.js"></script>
+<script src="assets/recheck.js" defer></script>
 <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
@@ -31,13 +32,25 @@
 
   {{if .Err}}<div class="box error" role="alert"><strong>Could not load the competition.</strong> {{.Err}}</div>{{end}}
 
+  <div id="result"{{with .Result}} data-version="{{.Version}}" data-loaded="{{$.Loaded}}"{{end}}>
   {{with .Result}}
     {{if .NameIssues}}
     <section class="box warn issues">
       <h2>{{len .NameIssues}} first-timer {{if eq (len .NameIssues) 1}}name{{else}}names{{end}} must be fixed on the WCA website first</h2>
-      <p>These competitors are <strong>not in the check-in files</strong>. Fix their names on the WCA website
-        (the competitor can edit it in their WCA profile, or ask a WCA Delegate), then press <strong>Load competition</strong> again.
+      <p>These competitors are at the <strong>end of the first-timer list</strong>, apart from the others. Fix their names on the WCA website
+        (the competitor can edit it in their WCA profile, or ask a WCA Delegate) before you print it.
         <a href="{{.CompetitionURL}}" target="_blank" rel="noopener">Open the competition on WCA ↗</a></p>
+      <div class="recheck">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <div class="text">
+          <strong>Just fixed a name? It can take about {{.Wait}} to show up here.</strong>
+          <div class="hint"><span role="status" data-recheck-status></span><span data-recheck-next hidden> · checks again by itself in <b></b></span></div>
+        </div>
+        <button class="btn ghost" type="button" data-recheck-now>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-.7 4.5M20 4v7h-7"/></svg>
+          <span>Check now</span>
+        </button>
+      </div>
       <div class="issue-actions">
         <a class="btn" href="{{.RegistrationsURL}}" target="_blank" rel="noopener">Edit registrations on WCA ↗</a>
         <span class="hint">For the competition's organizers and Delegates: sign in to WCA first.</span>
@@ -55,7 +68,7 @@
 
     <div class="files-head">
       <h2>{{.CompetitionID}}</h2>
-      {{if $.Current.Rows}}
+      {{if not $.Current.Empty}}
       <a class="btn" href="/zip?id={{$.ID}}" download="{{.CompetitionID}}-check-in.zip" title="Both PDFs in one zip file">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
         Download both (.zip)
@@ -66,9 +79,9 @@
       {{range .Files}}
       <div class="file{{if eq .Key $.Current.Key}} current{{end}}">
         <div class="label">{{.Label}}</div>
-        <div class="count">{{len .Rows}} <span>{{if eq (len .Rows) 1}}competitor{{else}}competitors{{end}}</span></div>
+        <div class="count">{{len .Rows}} <span>{{if eq (len .Rows) 1}}competitor{{else}}competitors{{end}}{{if .ToFix}} + {{len .ToFix}} to fix{{end}}</span></div>
         <div class="name">{{.Name}}</div>
-        {{if .Rows}}
+        {{if not .Empty}}
         <div class="actions">
           {{if eq .Key $.Current.Key}}
           <a class="btn ghost" href="#preview" aria-current="true">Previewing</a>
@@ -84,7 +97,7 @@
       {{end}}
     </div>
 
-    {{if $.Current.Rows}}
+    {{if not $.Current.Empty}}
     <section class="preview" id="preview">
       <header>
         <span>Preview: <strong>{{$.Current.Name}}</strong></span>
@@ -96,6 +109,7 @@
     <div class="box warn">This competition has no accepted competitors yet, so there are no check-in lists.</div>
     {{end}}
   {{end}}
+  </div>
 </main>
 <script>
   document.getElementById("search").addEventListener("submit", function () {
@@ -107,6 +121,27 @@
     var b = document.querySelector("#search button");
     b.disabled = false;
     b.textContent = "Load competition";
+  });
+
+  // While there are names to fix, load the competition again and show it if
+  // anything changed.
+  document.addEventListener("DOMContentLoaded", function () {
+    var result = document.getElementById("result");
+    var recheck = createRecheck(result, function () {
+      var q = new URLSearchParams(location.search);
+      q.set("refresh", "1");
+      return fetch("/?" + q).then(function (r) { return r.text(); }).then(function (html) {
+        var fresh = new DOMParser().parseFromString(html, "text/html").getElementById("result");
+        // No version: it could not be loaded, so keep what is shown.
+        if (!fresh || !fresh.dataset.version) throw new Error("not loaded");
+        if (fresh.dataset.version === result.dataset.version) return false;
+        result.innerHTML = fresh.innerHTML;
+        result.dataset.version = fresh.dataset.version;
+        return true;
+      });
+    });
+    // The server may have loaded it a while ago, for another preview.
+    recheck.start(Number(result.dataset.loaded));
   });
 </script>
 </body>

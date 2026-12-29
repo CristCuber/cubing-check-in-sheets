@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -36,9 +38,12 @@ func TestReadCompetitionID(t *testing.T) {
 
 // wcifServer stands in for the WCA API.
 func wcifServer(t *testing.T) (*Gen, *[]string) {
+	var mu sync.Mutex // the two requests come at the same time
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		paths = append(paths, r.URL.EscapedPath())
+		mu.Unlock()
 		switch r.URL.Path {
 		case "/OkComp2026":
 			fmt.Fprint(w, `{"id":"OkComp2026","persons":[
@@ -48,6 +53,10 @@ func wcifServer(t *testing.T) (*Gen, *[]string) {
 				 "personalBests":[{"eventId":"333","best":900,"worldRanking":1,"continentalRanking":1,"nationalRanking":1,"type":"single"}]},
 				{"name":"Bea Brown","wcaUserId":2,"wcaId":null,"registrantId":2,"countryIso2":"TH","gender":"f","registration":null}],
 				"events":[{"id":"333","rounds":[{"id":"333-r1","format":"a","cutoff":{"numberOfAttempts":2,"attemptResult":3000},"timeLimit":null,"advancementCondition":null}]}]}`)
+		case "/registrations/NewName2026":
+			fmt.Fprint(w, `[{"registrant_id":1,"user":{"name":"Anna Smith","wca_id":null,"gender":"f","country_iso2":"US"}}]`)
+		case "/NewName2026":
+			fmt.Fprint(w, `{"id":"NewName2026","persons":[{"name":"Anna smith","registrantId":1,"countryIso2":"US","gender":"f","registration":{"status":"accepted"}}]}`)
 		case "/Bad Json":
 			fmt.Fprint(w, `{"id":`)
 		case "/NoID":
@@ -57,7 +66,7 @@ func wcifServer(t *testing.T) (*Gen, *[]string) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return &Gen{client: srv.Client(), wcifURL: srv.URL + "/%s"}, &paths
+	return &Gen{client: srv.Client(), wcifURL: srv.URL + "/%s", registrationsURL: srv.URL + "/registrations/%s"}, &paths
 }
 
 func TestGenerate(t *testing.T) {
@@ -69,7 +78,17 @@ func TestGenerate(t *testing.T) {
 			t.Fatal(err)
 		}
 		f, _ := res.File("returner")
-		if res.CompetitionID != "OkComp2026" || len(f.Rows) != 1 || f.Rows[0][2] != "Anna Smith" {
+		if res.CompetitionID != "OkComp2026" || len(f.Rows) != 1 || f.Rows[0].Name != "Anna Smith" {
+			t.Errorf("unexpected result %+v", res)
+		}
+	})
+
+	t.Run("a name that is newer in the registrations", func(t *testing.T) {
+		res, err := g.Generate("NewName2026")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f, _ := res.File("first-timer"); len(f.Rows) != 1 || f.Rows[0].Name != "Anna Smith" || len(res.NameIssues) != 0 {
 			t.Errorf("unexpected result %+v", res)
 		}
 	})
@@ -95,9 +114,16 @@ func TestGenerate(t *testing.T) {
 	})
 
 	// The blank ids are not sent.
-	want := []string{"/OkComp2026", "/NoSuchComp", "/Bad%20Json", "/NoID", "/OkComp2026"}
-	if !reflect.DeepEqual(*paths, want) {
-		t.Errorf("requested paths = %v, want %v", *paths, want)
+	want := []string{"/Bad%20Json", "/NewName2026", "/NoID", "/NoSuchComp", "/OkComp2026", "/OkComp2026"}
+	var got []string
+	for _, p := range *paths {
+		if !strings.HasPrefix(p, "/registrations/") {
+			got = append(got, p)
+		}
+	}
+	sort.Strings(got)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("requested WCIFs = %v, want %v", got, want)
 	}
 }
 

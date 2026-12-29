@@ -3,12 +3,10 @@ package generater
 import (
 	"archive/zip"
 	"bytes"
-	"fmt"
 	"io"
 	"reflect"
-	"regexp"
-	"strings"
 	"testing"
+	"time"
 )
 
 func TestEnglishName(t *testing.T) {
@@ -35,18 +33,36 @@ func TestGenderLabel(t *testing.T) {
 	}
 }
 
-func TestFirstLetter(t *testing.T) {
-	tests := map[string]string{
-		"Anna":  "A",
-		"de":    "D", // lower case is grouped with upper case
-		"Đặng":  "Đ", // whole Vietnamese letter, not its first byte
-		"ánh":   "Á",
-		"สมชาย": "ส",
-		"":      "",
+func TestLocalName(t *testing.T) {
+	for in, want := range map[string]string{
+		"Somchai Jaidee (สมชาย ใจดี)":   "สมชาย ใจดี",
+		"Somchai Jaidee ( สมชาย ใจดี )": "สมชาย ใจดี",
+		"Somchai Jaidee (สมชาย ใจดี":    "สมชาย ใจดี",
+		"Anna Smith": "",
+		"":           "",
+	} {
+		if got := localName(in); got != want {
+			t.Errorf("localName(%q) = %q, want %q", in, got, want)
+		}
 	}
-	for in, want := range tests {
-		if got := firstLetter(in); got != want {
-			t.Errorf("firstLetter(%q) = %q, want %q", in, got, want)
+}
+
+func TestDates(t *testing.T) {
+	for _, tt := range []struct {
+		start string
+		days  int
+		want  string
+	}{
+		{"2026-09-27", 1, "27 Sep 2026"},
+		{"2026-09-27", 0, "27 Sep 2026"},
+		{"2027-01-23", 2, "23–24 Jan 2027"},
+		{"2027-01-30", 3, "30 Jan – 1 Feb 2027"},
+		{"2026-12-31", 2, "31 Dec 2026 – 1 Jan 2027"},
+		{"", 2, ""},
+		{"soon", 1, ""},
+	} {
+		if got := (Schedule{tt.start, tt.days}).dates(); got != tt.want {
+			t.Errorf("dates of %q, %d days = %q, want %q", tt.start, tt.days, got, tt.want)
 		}
 	}
 }
@@ -117,7 +133,7 @@ func TestBuild(t *testing.T) {
 	yes, no := true, false
 	competing := Registration{Status: "accepted", IsCompeting: &yes}
 	staff := Registration{Status: "accepted", IsCompeting: &no}
-	comp := &Competition{ID: "TestOpen2026", Persons: []Person{
+	comp := &Competition{ID: "TestOpen2026", Name: "Test Open 2026", Schedule: Schedule{"2026-05-09", 2}, Persons: []Person{
 		{Name: "Zed Last(ซี)", RegistrantID: 1, Registration: accepted},
 		{Name: "Somchai Jaidee (สมชาย ใจดี)", RegistrantID: 2, Gender: "m", CountryISO2: "TH", Registration: accepted},
 		{Name: "de Souza Ana", WCAID: "2019SOUZ01", RegistrantID: 3, Registration: accepted},
@@ -153,11 +169,22 @@ func TestBuild(t *testing.T) {
 		}
 	})
 
-	t.Run("first-timers have a correct name, are sorted and have empty Sign and Remark", func(t *testing.T) {
+	t.Run("files have the competition's name and dates", func(t *testing.T) {
+		for _, f := range res.Files {
+			if f.Competition != "Test Open 2026" || f.Dates != "9–10 May 2026" {
+				t.Errorf("%s: competition %q, dates %q", f.Key, f.Competition, f.Dates)
+			}
+		}
+		if got := build(&Competition{ID: "NoName2026"}).Files[0]; got.Competition != "NoName2026" || got.Dates != "" {
+			t.Errorf("without name and dates: competition %q, dates %q", got.Competition, got.Dates)
+		}
+	})
+
+	t.Run("first-timers have a correct name and are sorted", func(t *testing.T) {
 		f, _ := res.File("first-timer")
-		want := [][]string{
-			{"10", "", "Bea Brown", "Female", "", "", ""},
-			{"2", "", "Somchai Jaidee", "Male", "TH", "", ""},
+		want := []Row{
+			{ID: "10", Name: "Bea Brown", Gender: "Female"},
+			{ID: "2", Name: "Somchai Jaidee", LocalName: "สมชาย ใจดี", Gender: "Male", Country: "TH"},
 		}
 		if !reflect.DeepEqual(f.Rows, want) {
 			t.Errorf("rows = %v, want %v", f.Rows, want)
@@ -166,23 +193,26 @@ func TestBuild(t *testing.T) {
 
 	t.Run("returners are sorted without case", func(t *testing.T) {
 		f, _ := res.File("returner")
-		want := [][]string{
-			{"4", "2015SMIT01", "Anna Smith", "Female", "US", "", ""},
-			{"3", "2019SOUZ01", "de Souza Ana", "Other", "", "", ""},
-			{"8", "2010MONO01", "Mono", "Other", "", "", ""},
+		want := []Row{
+			{ID: "4", WCAID: "2015SMIT01", Name: "Anna Smith", Gender: "Female", Country: "US"},
+			{ID: "3", WCAID: "2019SOUZ01", Name: "de Souza Ana", Gender: "Other"},
+			{ID: "8", WCAID: "2010MONO01", Name: "Mono", Gender: "Other"},
 		}
 		if !reflect.DeepEqual(f.Rows, want) {
 			t.Errorf("rows = %v, want %v", f.Rows, want)
 		}
 	})
 
-	t.Run("wrong first-timer names are reported, not in any file", func(t *testing.T) {
+	t.Run("wrong first-timer names are reported, and kept apart in the first-timer file", func(t *testing.T) {
 		want := []NameIssue{
-			{RegistrantID: 9, Name: "Mono", Problem: issueNoSurname.problem, Fix: issueNoSurname.fix},
-			{RegistrantID: 1, Name: "Zed Last(ซี)", Problem: issueNoSpace.problem, Fix: issueNoSpace.fix},
+			{RegistrantID: 9, Name: "Mono", Gender: "Other", Problem: issueNoSurname.problem, Fix: issueNoSurname.fix},
+			{RegistrantID: 1, Name: "Zed Last(ซี)", Gender: "Other", Problem: issueNoSpace.problem, Fix: issueNoSpace.fix},
 		}
 		if !reflect.DeepEqual(res.NameIssues, want) {
 			t.Errorf("NameIssues = %+v, want %+v", res.NameIssues, want)
+		}
+		if !reflect.DeepEqual(res.Files[0].ToFix, want) || res.Files[1].ToFix != nil {
+			t.Errorf("ToFix = %+v and %+v, want them only in the first-timer file", res.Files[0].ToFix, res.Files[1].ToFix)
 		}
 	})
 }
@@ -222,7 +252,7 @@ func TestParseCompetitionID(t *testing.T) {
 }
 
 func TestPreviewFile(t *testing.T) {
-	rows := [][]string{{"1"}}
+	rows := []Row{{ID: "1"}}
 	res := &Result{Files: []File{{Key: "first-timer"}, {Key: "returner", Rows: rows}, {Key: "other", Rows: rows}}}
 	tests := []struct{ key, want string }{
 		{"other", "other"},          // asked for and has competitors
@@ -235,6 +265,10 @@ func TestPreviewFile(t *testing.T) {
 			t.Errorf("PreviewFile(%q) = %q, want %q", tt.key, got, tt.want)
 		}
 	}
+	toFix := &Result{Files: []File{{Key: "first-timer", ToFix: []NameIssue{{Name: "Mono"}}}, {Key: "returner", Rows: rows}}}
+	if got := toFix.PreviewFile("").Key; got != "first-timer" {
+		t.Errorf("only names to fix: PreviewFile = %q, want first-timer", got)
+	}
 	empty := &Result{Files: []File{{Key: "first-timer"}, {Key: "returner"}}}
 	if got := empty.PreviewFile("returner").Key; got != "first-timer" {
 		t.Errorf("all empty: PreviewFile = %q, want the first file", got)
@@ -243,7 +277,7 @@ func TestPreviewFile(t *testing.T) {
 
 func TestWriteZip(t *testing.T) {
 	files := []File{
-		{Key: "first-timer", Name: "C-check-in-first-timer.pdf", Rows: [][]string{{"1", "", "Anna Smith", "Female", "TH", "", ""}}},
+		{Key: "first-timer", Name: "C-check-in-first-timer.pdf", Rows: []Row{{ID: "1", Name: "Anna Smith", Gender: "Female", Country: "TH"}}},
 		{Key: "returner", Name: "C-check-in-returner.pdf"},
 	}
 	var buf bytes.Buffer
@@ -276,142 +310,20 @@ func TestWriteZip(t *testing.T) {
 	}
 }
 
-func TestWCIFURL(t *testing.T) {
-	if got, want := WCIFURL("My Comp"), "https://www.worldcubeassociation.org/api/v0/competitions/My%20Comp/wcif/version/2"; got != want {
-		t.Errorf("WCIFURL() = %q, want %q", got, want)
+func TestVersion(t *testing.T) {
+	result := func(name, wrong string) *Result {
+		return &Result{Files: []File{{Key: "returner", Rows: rowsNamed(name)}}, NameIssues: []NameIssue{{RegistrantID: 1, Name: wrong}}}
 	}
-}
-
-func TestParseWCIF(t *testing.T) {
-	res, err := ParseWCIF("OkComp2026", 200, strings.NewReader(`{"id":"OkComp2026","persons":[
-		{"name":"Anna Smith","wcaId":"2015SMIT01","registrantId":1,"countryIso2":"US","gender":"f","registration":{"status":"accepted"}}]}`))
-	if err != nil {
-		t.Fatal(err)
+	v := result("Anna Smith", "Mono").Version()
+	if v == "" || v != result("Anna Smith", "Mono").Version() {
+		t.Errorf("version %q is not the same for the same data", v)
 	}
-	if f, _ := res.File("returner"); res.CompetitionID != "OkComp2026" || len(f.Rows) != 1 {
-		t.Errorf("unexpected result %+v", res)
+	if v == result("Anna Smyth", "Mono").Version() || v == result("Anna Smith", "Mona").Version() {
+		t.Error("version did not change with the data")
 	}
-
-	errorTests := []struct {
-		status          int
-		body, errSubstr string
-	}{
-		{404, "Not found", `cannot get wcif of "C" (HTTP 404)`},
-		{500, "", "HTTP 500"},
-		{200, `{"id":`, "parse wcif"},
-		{200, `{"persons":[]}`, `wcif of "C" has no competition id`},
-	}
-	for _, tt := range errorTests {
-		if _, err := ParseWCIF("C", tt.status, strings.NewReader(tt.body)); err == nil || !strings.Contains(err.Error(), tt.errSubstr) {
-			t.Errorf("ParseWCIF(%d, %q) error = %v, want it to contain %q", tt.status, tt.body, err, tt.errSubstr)
-		}
-	}
-}
-
-func rowsNamed(names ...string) [][]string {
-	var rows [][]string
-	for _, n := range names {
-		rows = append(rows, []string{"", "", n, "", "", "", ""})
-	}
-	return rows
-}
-
-// describe turns pages into e.g. [["[A]" "Anna" "Andy"] ["[A]" "Amy"]].
-func describe(pages [][]line) [][]string {
-	var out [][]string
-	for _, page := range pages {
-		var p []string
-		for _, l := range page {
-			if l.row == nil {
-				p = append(p, "["+l.letter+"]")
-			} else {
-				p = append(p, l.row[nameCol])
-			}
-		}
-		out = append(out, p)
-	}
-	return out
-}
-
-func TestPageLines(t *testing.T) {
-	tests := []struct {
-		name    string
-		rows    [][]string
-		perPage int
-		want    [][]string
-	}{
-		{"no competitors gives one empty page", nil, 5, [][]string{nil}},
-		{"letter row before each new letter", rowsNamed("Anna", "Andy", "Bea", "de Souza"), 10,
-			[][]string{{"[A]", "Anna", "Andy", "[B]", "Bea", "[D]", "de Souza"}}},
-		{"letter is repeated on the new page when its names go on", rowsNamed("Anna", "Andy", "Amy", "Abe"), 3,
-			[][]string{{"[A]", "Anna", "Andy"}, {"[A]", "Amy", "Abe"}}},
-		{"no extra letter row when a new letter starts the page", rowsNamed("Anna", "Andy", "Bea"), 3,
-			[][]string{{"[A]", "Anna", "Andy"}, {"[B]", "Bea"}}},
-		{"letter row is not left alone at the bottom of a page", rowsNamed("Anna", "Bea"), 3,
-			[][]string{{"[A]", "Anna"}, {"[B]", "Bea"}}},
-		{"page filled exactly", rowsNamed("Anna", "Andy", "Bea", "Ben"), 3,
-			[][]string{{"[A]", "Anna", "Andy"}, {"[B]", "Bea", "Ben"}}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := describe(pageLines(tt.rows, tt.perPage)); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("pages = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
-var pageObject = regexp.MustCompile(`/Type /Page\b[^s]`)
-
-func pdfPages(t *testing.T, rows [][]string) int {
-	t.Helper()
-	var buf bytes.Buffer
-	if err := WritePDF(&buf, File{Name: "Test-check-in-first-timer.pdf", Rows: rows}); err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.HasPrefix(buf.Bytes(), []byte("%PDF-")) {
-		t.Fatalf("output is not a PDF: %q", buf.Bytes()[:20])
-	}
-	return len(pageObject.FindAll(buf.Bytes(), -1))
-}
-
-func TestWritePDF(t *testing.T) {
-	if got := pdfPages(t, nil); got != 1 {
-		t.Errorf("empty list: %d pages, want 1", got)
-	}
-	if got := pdfPages(t, rowsNamed("Anna Smith", "Đặng Ánh", "Somchai Jaidee")); got != 1 {
-		t.Errorf("3 competitors: %d pages, want 1", got)
-	}
-	// An A4 page holds 34 lines under the header: the letter row and 33
-	// names. 100 names of one letter fill 3 pages and put 1 name on page 4.
-	// More pages would mean gofpdf broke a page by itself in the middle.
-	many := make([]string, 100)
-	for i := range many {
-		many[i] = fmt.Sprintf("Anna Smith%03d", i)
-	}
-	if got := pdfPages(t, rowsNamed(many...)); got != 4 {
-		t.Errorf("100 competitors: %d pages, want 4", got)
-	}
-	if got := pdfPages(t, rowsNamed(many[:33]...)); got != 1 {
-		t.Errorf("33 competitors: %d pages, want 1 (a full page)", got)
-	}
-	if got := pdfPages(t, rowsNamed(many[:34]...)); got != 2 {
-		t.Errorf("34 competitors: %d pages, want 2", got)
-	}
-}
-
-func TestWritePDFTitle(t *testing.T) {
-	var buf bytes.Buffer
-	if err := WritePDF(&buf, File{Name: "C-check-in-returner.pdf"}); err != nil {
-		t.Fatal(err)
-	}
-	// gofpdf writes a UTF-8 title as UTF-16BE with a byte order mark.
-	var title bytes.Buffer
-	title.WriteString("/Title (\xfe\xff")
-	for _, r := range "C-check-in-returner.pdf" {
-		title.Write([]byte{0, byte(r)})
-	}
-	if !bytes.Contains(buf.Bytes(), title.Bytes()) {
-		t.Error("the PDF has no title with the file name")
+	again := result("Anna Smith", "Mono")
+	again.Files[0].Loaded = time.Now()
+	if again.Version() != v {
+		t.Error("version changed although the same data was only loaded again")
 	}
 }

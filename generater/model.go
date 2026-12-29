@@ -3,8 +3,15 @@ package generater
 // Only the fields of the public WCIF that this program reads are declared,
 // so a change in an unused field cannot break parsing.
 type Competition struct {
-	ID      string   `json:"id"`
-	Persons []Person `json:"persons"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Persons  []Person `json:"persons"`
+	Schedule Schedule `json:"schedule"`
+}
+
+type Schedule struct {
+	StartDate    string `json:"startDate"` // e.g. "2027-01-23"
+	NumberOfDays int    `json:"numberOfDays"`
 }
 
 type Person struct {

@@ -82,28 +82,35 @@ func Run(gen Generator, addr string, openBrowser bool) error {
 	return srv.Serve(ln)
 }
 
-// result returns the competition's files, from the cache unless fresh is set.
-func (s *server) result(id string, fresh bool) (*generater.Result, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// result returns the competition's files and when they were loaded, from the
+// cache unless fresh is set.
+func (s *server) result(id string, fresh bool) (cached, error) {
 	key := strings.ToLower(id)
-	if c, ok := s.cache[key]; ok && !fresh && time.Since(c.at) < cacheTTL {
-		return c.res, nil
+	s.mu.Lock()
+	c, ok := s.cache[key]
+	s.mu.Unlock()
+	if ok && !fresh && time.Since(c.at) < cacheTTL {
+		return c, nil
 	}
+	// Not locked: the page loads again by itself, and a slow answer from WCA
+	// must not hold up a download meanwhile.
 	res, err := s.gen.Generate(id)
 	if err != nil {
-		return nil, err
+		return cached{}, err
 	}
-	s.cache[key] = cached{res: res, at: time.Now()}
-	return res, nil
+	c = cached{res: res, at: time.Now()}
+	s.mu.Lock()
+	s.cache[key] = c
+	s.mu.Unlock()
+	return c, nil
 }
 
 type pageData struct {
 	ID      string
 	Err     string
 	Result  *generater.Result
+	Loaded  int64 // when Result was loaded, in Unix milliseconds
 	Current generater.File
-	Columns []string
 }
 
 func (s *server) index(w http.ResponseWriter, r *http.Request) {
@@ -112,15 +119,16 @@ func (s *server) index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	data := pageData{ID: generater.ParseCompetitionID(q.Get("id")), Columns: generater.Columns}
+	data := pageData{ID: generater.ParseCompetitionID(q.Get("id"))}
 	if data.ID != "" {
-		res, err := s.result(data.ID, q.Get("refresh") != "")
+		c, err := s.result(data.ID, q.Get("refresh") != "")
 		if err != nil {
 			data.Err = err.Error()
 		} else {
-			data.Result = res
-			data.ID = res.CompetitionID
-			data.Current = res.PreviewFile(q.Get("file"))
+			data.Result = c.res
+			data.Loaded = c.at.UnixMilli()
+			data.ID = c.res.CompetitionID
+			data.Current = c.res.PreviewFile(q.Get("file"))
 		}
 	}
 
@@ -137,12 +145,12 @@ func (s *server) index(w http.ResponseWriter, r *http.Request) {
 // (download=1) so the browser saves it with its own download manager.
 func (s *server) pdf(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	res, err := s.result(generater.ParseCompetitionID(q.Get("id")), false)
+	c, err := s.result(generater.ParseCompetitionID(q.Get("id")), false)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	f, ok := res.File(q.Get("file"))
+	f, ok := c.res.File(q.Get("file"))
 	if !ok {
 		http.Error(w, "unknown file", http.StatusNotFound)
 		return
@@ -162,18 +170,18 @@ func (s *server) pdf(w http.ResponseWriter, r *http.Request) {
 
 // zip serves all check-in PDFs of a competition in one zip file.
 func (s *server) zip(w http.ResponseWriter, r *http.Request) {
-	res, err := s.result(generater.ParseCompetitionID(r.URL.Query().Get("id")), false)
+	c, err := s.result(generater.ParseCompetitionID(r.URL.Query().Get("id")), false)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
 
 	var buf bytes.Buffer
-	if err := generater.WriteZip(&buf, res.Files); err != nil {
+	if err := generater.WriteZip(&buf, c.res.Files); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	send(w, "application/zip", "attachment", res.ZipName(), &buf)
+	send(w, "application/zip", "attachment", c.res.ZipName(), &buf)
 }
 
 func send(w http.ResponseWriter, contentType, disposition, filename string, body *bytes.Buffer) {

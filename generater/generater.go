@@ -1,53 +1,63 @@
 package generater
 
 import (
-	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"math"
+	"hash/fnv"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/jung-kurt/gofpdf"
 )
 
-//go:embed fonts/NotoSans-Regular.ttf
-var notoSans []byte
-
-//go:embed fonts/NotoSans-Bold.ttf
-var notoSansBold []byte
-
+// The keys of the check-in files.
 const (
-	wcifURL = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/version/2"
-	font    = "NotoSans"
+	firstTimerKey = "first-timer"
+	returnerKey   = "returner"
 )
 
-var (
-	Columns     = []string{"ID", "WCA ID", "Name", "Gender", "Country", "Sign", "Remark"}
-	columnWidth = []float64{10, 25, 65, 15, 15, 15, 45}
-)
-
-const nameCol = 2
+// Row is one competitor in a check-in list.
+type Row struct {
+	ID        string // the registrant ID
+	WCAID     string // empty for a first-timer
+	Name      string // in English
+	LocalName string // e.g. in Thai; empty if the competitor gave none
+	Gender    string
+	Country   string
+}
 
 // File is one check-in PDF: its rows and the name it is saved under.
 type File struct {
 	Key   string // used in URLs, e.g. "first-timer"
 	Label string // shown to people, e.g. "First-timer"
 	Name  string // e.g. "MyComp2026-check-in-first-timer.pdf"
-	Rows  [][]string
+	Rows  []Row
+
+	// ToFix are the first-timers whose name must be fixed. They are printed
+	// after the others, in a table of their own.
+	ToFix []NameIssue
+
+	// Shown at the top of every page.
+	Competition string // e.g. "My Comp 2026"
+	Dates       string // e.g. "23–24 Jan 2027"; may be empty
+
+	// Loaded is when the data came from WCA, printed at the bottom.
+	Loaded time.Time
 }
 
+// Empty reports whether there is nobody in the file.
+func (f File) Empty() bool { return len(f.Rows) == 0 && len(f.ToFix) == 0 }
+
 // NameIssue is a first-timer whose name is not in the WCA format. They are
-// left out of the check-in files until the name is fixed on the WCA website.
+// kept apart in the check-in file until the name is fixed on the WCA website.
 type NameIssue struct {
 	RegistrantID int
 	Name         string
+	Gender       string
+	Country      string
 	Problem      string
 	Fix          string
 }
@@ -58,6 +68,18 @@ type Result struct {
 	CompetitionID string
 	Files         []File
 	NameIssues    []NameIssue
+
+	// WaitMinutes is how old WCA's data can be: a name fixed on the WCA
+	// website may take this long to get here.
+	WaitMinutes int
+}
+
+// Wait is WaitMinutes in words, e.g. "1 minute".
+func (r *Result) Wait() string {
+	if r.WaitMinutes == 1 {
+		return "1 minute"
+	}
+	return strconv.Itoa(r.WaitMinutes) + " minutes"
 }
 
 // CompetitionURL is the competition's page on the WCA website.
@@ -71,14 +93,26 @@ func (r *Result) RegistrationsURL() string {
 	return r.CompetitionURL() + "/edit/registrations"
 }
 
+// Version changes when anything in the files or the names to fix does, but
+// not when the same data is only loaded again.
+func (r *Result) Version() string {
+	h := fnv.New64a()
+	for _, f := range r.Files {
+		f.Loaded = time.Time{}
+		fmt.Fprintf(h, "%q", []any{f})
+	}
+	fmt.Fprintf(h, "%q", r.NameIssues)
+	return strconv.FormatUint(h.Sum64(), 36)
+}
+
 // PreviewFile is the file to show first: the one with the given key if it
 // has competitors, else the first file that has any, else the first file.
 func (r *Result) PreviewFile(key string) File {
-	if f, ok := r.File(key); ok && len(f.Rows) > 0 {
+	if f, ok := r.File(key); ok && !f.Empty() {
 		return f
 	}
 	for _, f := range r.Files {
-		if len(f.Rows) > 0 {
+		if !f.Empty() {
 			return f
 		}
 	}
@@ -112,64 +146,64 @@ func (r *Result) File(key string) (File, bool) {
 // ErrNoID is returned when no competition id was entered.
 var ErrNoID = errors.New("no competition id entered")
 
-// WCIFURL is the address of a competition's public WCIF.
-func WCIFURL(id string) string {
-	return fmt.Sprintf(wcifURL, url.PathEscape(id))
-}
-
-// ParseWCIF builds the check-in files of a competition from the answer to
-// a request for its public WCIF: the HTTP status and the body.
-func ParseWCIF(id string, status int, body io.Reader) (*Result, error) {
-	if status != 200 {
-		return nil, fmt.Errorf("cannot get wcif of %q (HTTP %d): check the competition id", id, status)
-	}
-	var comp Competition
-	if err := json.NewDecoder(body).Decode(&comp); err != nil {
-		return nil, fmt.Errorf("parse wcif: %w", err)
-	}
-	if comp.ID == "" {
-		return nil, fmt.Errorf("wcif of %q has no competition id", id)
-	}
-	return build(&comp), nil
-}
-
 // build sorts the accepted competitors by name and puts each one in one of
 // the two check-in lists. Staff who do not compete are left out. Only
-// first-timers' names are validated. Sign and Remark stay empty: they are
-// filled in by hand at the check-in desk.
+// first-timers' names are validated.
 func build(comp *Competition) *Result {
 	persons := comp.Persons
+	for i := range persons {
+		persons[i].Name = cleanName(persons[i].Name)
+	}
 	sort.SliceStable(persons, func(i, j int) bool {
-		return strings.ToLower(persons[i].Name) < strings.ToLower(persons[j].Name)
+		return sortKey(persons[i].Name) < sortKey(persons[j].Name)
 	})
 
-	var firstTimers, returners [][]string
+	var firstTimers, returners []Row
 	var issues []NameIssue
 	for _, p := range persons {
 		if !p.Registration.onCheckInList() {
 			continue
 		}
-		row := []string{strconv.Itoa(p.RegistrantID), p.WCAID, englishName(p.Name), genderLabel(p.Gender), p.CountryISO2, "", ""}
+		row := Row{
+			ID:        strconv.Itoa(p.RegistrantID),
+			WCAID:     p.WCAID,
+			Name:      englishName(p.Name),
+			LocalName: localName(p.Name),
+			Gender:    genderLabel(p.Gender),
+			Country:   p.CountryISO2,
+		}
 
 		if p.WCAID != "" {
 			returners = append(returners, row)
 			continue
 		}
 		if issue := checkName(p.Name); issue != nil {
-			issues = append(issues, NameIssue{RegistrantID: p.RegistrantID, Name: p.Name, Problem: issue.problem, Fix: issue.fix})
+			issues = append(issues, NameIssue{
+				RegistrantID: p.RegistrantID, Name: p.Name, Gender: row.Gender, Country: row.Country,
+				Problem: issue.problem, Fix: issue.fix,
+			})
 			continue
 		}
 		firstTimers = append(firstTimers, row)
 	}
 
-	file := func(key, label string, rows [][]string) File {
-		return File{Key: key, Label: label, Name: comp.ID + "-check-in-" + key + ".pdf", Rows: rows}
+	title := comp.Name
+	if title == "" {
+		title = comp.ID
 	}
+	file := func(key, label string, rows []Row) File {
+		return File{
+			Key: key, Label: label, Name: comp.ID + "-check-in-" + key + ".pdf", Rows: rows,
+			Competition: title, Dates: comp.Schedule.dates(),
+		}
+	}
+	firstTimerFile := file(firstTimerKey, "First-timer", firstTimers)
+	firstTimerFile.ToFix = issues
 	return &Result{
 		CompetitionID: comp.ID,
 		Files: []File{
-			file("first-timer", "First-timer", firstTimers),
-			file("returner", "Returner", returners),
+			firstTimerFile,
+			file(returnerKey, "Returner", returners),
 		},
 		NameIssues: issues,
 	}
@@ -189,6 +223,35 @@ func genderLabel(g string) string {
 func englishName(name string) string {
 	english, _, _ := strings.Cut(name, " (")
 	return strings.TrimSpace(english)
+}
+
+// localName is the name in brackets after the English name, if there is one:
+// "Somchai Jaidee (สมชาย ใจดี)" -> "สมชาย ใจดี".
+func localName(name string) string {
+	_, local, _ := strings.Cut(name, " (")
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(local), ")"))
+}
+
+// dates is the date or dates of the competition, or "" if the WCIF has none.
+func (s Schedule) dates() string {
+	start, err := time.Parse("2006-01-02", s.StartDate)
+	if err != nil {
+		return ""
+	}
+	last := start
+	if s.NumberOfDays > 1 {
+		last = start.AddDate(0, 0, s.NumberOfDays-1)
+	}
+	const full = "2 Jan 2006"
+	switch {
+	case last.Equal(start):
+		return start.Format(full)
+	case start.Year() != last.Year():
+		return start.Format(full) + " – " + last.Format(full)
+	case start.Month() != last.Month():
+		return start.Format("2 Jan") + " – " + last.Format(full)
+	}
+	return start.Format("2") + "–" + last.Format(full)
 }
 
 type nameIssue struct {
@@ -245,110 +308,4 @@ func isCapitalized(s string) bool {
 		}
 	}
 	return true
-}
-
-func firstLetter(s string) string {
-	r, size := utf8.DecodeRuneInString(s)
-	if size == 0 {
-		return ""
-	}
-	return string(unicode.ToUpper(r))
-}
-
-// WritePDF renders a check-in file as an A4 PDF.
-func WritePDF(w io.Writer, f File) error {
-	pdf := gofpdf.New("P", "mm", "A4", "")
-	pdf.AddUTF8FontFromBytes(font, "", notoSans)
-	pdf.AddUTF8FontFromBytes(font, "B", notoSansBold)
-	// PDF viewers show the title, which matters when the PDF has no file
-	// name of its own (the browser version shows it from a blob: URL).
-	pdf.SetTitle(f.Name, true)
-
-	pdf.SetHeaderFunc(func() {
-		pdf.SetY(10)
-		pdf.SetFont(font, "", 7)
-		pdf.Cell(0, 10, f.Name)
-		pdf.Ln(12)
-
-		pdf.SetFont(font, "B", 10)
-		pdf.SetFillColor(189, 189, 189)
-		for i, col := range Columns {
-			pdf.CellFormat(columnWidth[i], 10, col, "1", 0, "C", true, 0, "")
-		}
-		pdf.Ln(-1)
-	})
-	pdf.SetFooterFunc(func() {
-		pdf.SetY(-15)
-		pdf.SetFont(font, "", 9)
-		pdf.CellFormat(0, 10, "Page "+strconv.Itoa(pdf.PageNo()), "", 0, "R", false, 0, "")
-	})
-	pdf.AddPage()
-
-	const rowHeight = 7
-	_, pageHeight := pdf.GetPageSize()
-	_, bottomMargin := pdf.GetAutoPageBreak()
-	perPage := int(math.Floor((pageHeight - bottomMargin - pdf.GetY()) / rowHeight))
-
-	pdf.SetFont(font, "", 9)
-	nameRow := 0
-	for p, page := range pageLines(f.Rows, perPage) {
-		if p > 0 {
-			pdf.AddPage()
-		}
-		for _, l := range page {
-			if l.row == nil {
-				pdf.SetFillColor(222, 222, 222)
-				pdf.CellFormat(0, rowHeight, l.letter, "1", 0, "", true, 0, "")
-				pdf.Ln(-1)
-				continue
-			}
-			if nameRow%2 == 0 {
-				pdf.SetFillColor(243, 243, 243)
-			} else {
-				pdf.SetFillColor(255, 255, 255)
-			}
-			nameRow++
-			for j, cell := range l.row {
-				pdf.CellFormat(columnWidth[j], rowHeight, cell, "1", 0, "", true, 0, "")
-			}
-			pdf.Ln(-1)
-		}
-	}
-
-	return pdf.Output(w)
-}
-
-// line is one row of a PDF page: a competitor, or (row == nil) the row
-// with the first letter of the names below it.
-type line struct {
-	letter string
-	row    []string
-}
-
-// pageLines splits the competitors into pages of at most perPage lines.
-// A letter line comes before the first name of every letter and again at
-// the top of a page when the names of that letter go on from the page
-// before; a letter line is never left alone at the bottom of a page.
-func pageLines(rows [][]string, perPage int) [][]line {
-	pages := [][]line{nil}
-	prevLetter := ""
-	for _, row := range rows {
-		letter := firstLetter(row[nameCol])
-		showLetter := letter != prevLetter
-		need := 1
-		if showLetter {
-			need++
-		}
-		if cur := pages[len(pages)-1]; len(cur) > 0 && len(cur)+need > perPage {
-			pages = append(pages, nil)
-			showLetter = true
-		}
-		last := len(pages) - 1
-		if showLetter {
-			pages[last] = append(pages[last], line{letter: letter})
-			prevLetter = letter
-		}
-		pages[last] = append(pages[last], line{letter: letter, row: row})
-	}
-	return pages
 }

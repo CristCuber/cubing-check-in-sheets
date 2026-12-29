@@ -26,16 +26,24 @@ import (
 // current is the last loaded competition, whose files pdf and zip make.
 var current *generater.Result
 
+// loads counts the calls of load. An older call that ends after a newer one
+// must not replace its competition: the page also loads by itself.
+var loads int
+
 func main() {
 	js.Global().Set("wcaList", js.ValueOf(map[string]any{
 		"load": js.FuncOf(func(_ js.Value, args []js.Value) any {
 			input := arg(args)
+			loads++
+			call := loads
 			return promise(func() (any, error) {
 				res, err := load(input)
 				if err != nil {
 					return nil, err
 				}
-				current = res
+				if call == loads {
+					current = res
+				}
 				b, err := json.Marshal(newView(res))
 				return string(b), err
 			})
@@ -76,22 +84,45 @@ func main() {
 	select {} // keep the functions alive
 }
 
-// load downloads the public WCIF with the browser's fetch (the WCA API
-// allows any site to) and builds the check-in files.
+// load downloads the public data of a competition with the browser's fetch
+// (the WCA API allows any site to) and builds the check-in files.
 func load(input string) (*generater.Result, error) {
 	id := generater.ParseCompetitionID(input)
 	if id == "" {
 		return nil, generater.ErrNoID
 	}
-	resp, err := await(js.Global().Call("fetch", generater.WCIFURL(id)))
+	registrations := make(chan generater.Answer, 1)
+	go func() {
+		// The WCIF can do without it, so do not wait long.
+		a, _ := fetch(generater.RegistrationsAPIURL(id), 10_000)
+		registrations <- a
+	}()
+	wcif, err := fetch(generater.WCIFURL(id), 30_000)
 	if err != nil {
 		return nil, fmt.Errorf("call wcif: %w", err)
 	}
+	return generater.Parse(id, wcif, <-registrations)
+}
+
+// fetch downloads url, giving up after timeout milliseconds.
+//
+// "no-store" keeps the browser's cache out of it. When a name changes, WCA
+// still tells the browser that the WCIF it has is up to date (it only looks
+// at the competition itself), so the browser would go on using the old name.
+func fetch(url string, timeout int) (generater.Answer, error) {
+	options := map[string]any{"cache": "no-store"}
+	if s := js.Global().Get("AbortSignal"); s.Truthy() && s.Get("timeout").Truthy() {
+		options["signal"] = s.Call("timeout", timeout)
+	}
+	resp, err := await(js.Global().Call("fetch", url, options))
+	if err != nil {
+		return generater.Answer{}, err
+	}
 	body, err := await(resp.Call("text"))
 	if err != nil {
-		return nil, fmt.Errorf("read wcif: %w", err)
+		return generater.Answer{}, err
 	}
-	return generater.ParseWCIF(id, resp.Get("status").Int(), strings.NewReader(body.String()))
+	return generater.Answer{Status: resp.Get("status").Int(), Body: strings.NewReader(body.String())}, nil
 }
 
 // await waits for a JavaScript Promise. Call it from a goroutine only.
