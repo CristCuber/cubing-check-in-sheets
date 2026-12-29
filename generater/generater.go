@@ -24,7 +24,7 @@ var notoSans []byte
 var notoSansBold []byte
 
 const (
-	wcifURL = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
+	wcifURL = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/version/2"
 	font    = "NotoSans"
 )
 
