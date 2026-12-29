@@ -17,6 +17,5 @@ type Person struct {
 }
 
 type Registration struct {
-	Status    string `json:"status"`
-	AdminNote string `json:"administrativeNotes"`
+	Status string `json:"status"`
 }

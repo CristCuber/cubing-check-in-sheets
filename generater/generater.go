@@ -33,7 +33,7 @@ var (
 	columnWidth = []float64{10, 25, 65, 15, 15, 15, 45}
 )
 
-const nameCol, remarkCol = 2, 6
+const nameCol = 2
 
 // File is one check-in PDF: its rows and the name it is saved under.
 type File struct {
@@ -134,7 +134,8 @@ func ParseWCIF(id string, status int, body io.Reader) (*Result, error) {
 }
 
 // build sorts the accepted competitors by name and puts each one in one of
-// the three check-in lists. Only first-timers' names are validated.
+// the two check-in lists. Only first-timers' names are validated. Sign and
+// Remark stay empty: they are filled in by hand at the check-in desk.
 func build(comp *Competition) *Result {
 	persons := comp.Persons
 	sort.SliceStable(persons, func(i, j int) bool {
@@ -157,7 +158,6 @@ func build(comp *Competition) *Result {
 			issues = append(issues, NameIssue{RegistrantID: p.RegistrantID, Name: p.Name, Problem: issue.problem, Fix: issue.fix})
 			continue
 		}
-		row[remarkCol] = p.Registration.AdminNote
 		firstTimers = append(firstTimers, row)
 	}
 
