@@ -25,7 +25,7 @@ var indexHTML string
 
 var page = template.Must(template.New("index").Parse(indexHTML))
 
-// assets holds the style sheet and theme script, shared with the GitHub
+// assets holds the style sheet, scripts and icons, shared with the GitHub
 // Pages site (see site/build.sh).
 //
 //go:embed assets

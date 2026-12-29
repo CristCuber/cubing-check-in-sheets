@@ -256,11 +256,15 @@ func TestIndexShowsError(t *testing.T) {
 func TestAssets(t *testing.T) {
 	h, _ := newTestServer()
 	body := get(t, h, "/").Body.String()
-	assertContains(t, body, `<link rel="stylesheet" href="assets/style.css">`, `<script src="assets/theme.js"></script>`)
+	assertContains(t, body, `<link rel="stylesheet" href="assets/style.css">`, `<script src="assets/theme.js"></script>`,
+		`<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">`, `<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">`)
 	for path, want := range map[string]string{
-		"/assets/style.css":  "--accent-fill",
-		"/assets/theme.js":   "data-set-theme",
-		"/assets/recheck.js": "createRecheck",
+		"/assets/style.css":            "--accent-fill",
+		"/assets/theme.js":             "data-set-theme",
+		"/assets/recheck.js":           "createRecheck",
+		"/assets/favicon.svg":          "<svg",
+		"/assets/favicon.png":          "PNG",
+		"/assets/apple-touch-icon.png": "PNG",
 	} {
 		rec := get(t, h, path)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
