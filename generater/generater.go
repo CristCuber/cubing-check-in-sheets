@@ -134,8 +134,9 @@ func ParseWCIF(id string, status int, body io.Reader) (*Result, error) {
 }
 
 // build sorts the accepted competitors by name and puts each one in one of
-// the two check-in lists. Only first-timers' names are validated. Sign and
-// Remark stay empty: they are filled in by hand at the check-in desk.
+// the two check-in lists. Staff who do not compete are left out. Only
+// first-timers' names are validated. Sign and Remark stay empty: they are
+// filled in by hand at the check-in desk.
 func build(comp *Competition) *Result {
 	persons := comp.Persons
 	sort.SliceStable(persons, func(i, j int) bool {
@@ -145,7 +146,7 @@ func build(comp *Competition) *Result {
 	var firstTimers, returners [][]string
 	var issues []NameIssue
 	for _, p := range persons {
-		if p.Registration.Status != "accepted" {
+		if !p.Registration.onCheckInList() {
 			continue
 		}
 		row := []string{strconv.Itoa(p.RegistrantID), p.WCAID, englishName(p.Name), genderLabel(p.Gender), p.CountryISO2, "", ""}

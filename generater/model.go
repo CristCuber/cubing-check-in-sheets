@@ -18,4 +18,14 @@ type Person struct {
 
 type Registration struct {
 	Status string `json:"status"`
+	// IsCompeting is false for staff who are registered but do not compete.
+	// It is nil if the WCIF does not say.
+	IsCompeting *bool `json:"isCompeting"`
+}
+
+// onCheckInList reports whether the person is an accepted competitor.
+// Someone whose WCIF does not say if they compete is kept: a name too many
+// on the list is better than a missing competitor.
+func (r Registration) onCheckInList() bool {
+	return r.Status == "accepted" && (r.IsCompeting == nil || *r.IsCompeting)
 }
