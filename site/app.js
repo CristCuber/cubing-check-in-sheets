@@ -15,6 +15,8 @@
   var previewURL = "";    // blob URL of that file's PDF
 
   var DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>';
+  var CLOCK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+  var RECHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-.7 4.5M20 4v7h-7"/></svg>';
 
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -35,6 +37,8 @@
   function fileByKey(key) {
     return view.files.filter(function (f) { return f.key === key; })[0];
   }
+
+  function hasPeople(f) { return f.count + f.toFix > 0; }
 
   // Start the Go program; it calls wcaListReady when wcaList is set.
   window.wcaListReady = function () {
@@ -68,7 +72,24 @@
     });
   })();
 
+  // While there are names to fix, load the competition again and show it if
+  // anything changed.
+  var recheck = createRecheck(result, function () {
+    var before = view;
+    return window.wcaList.load(before.competitionId).then(function (json) {
+      var fresh = JSON.parse(json);
+      // Another competition was loaded meanwhile, or nothing changed.
+      if (view !== before || button.disabled || fresh.version === before.version) return false;
+      view = fresh;
+      render();
+      var f = fileByKey(currentKey);
+      var key = f && hasPeople(f) ? currentKey : view.preview;
+      return hasPeople(fileByKey(key)) ? preview(key).then(function () { return true; }) : true;
+    });
+  });
+
   function load(text) {
+    recheck.stop();
     setBusy("Loading…");
     errorBox.innerHTML = "";
     return window.wcaList.load(text).then(function (json) {
@@ -77,12 +98,12 @@
       history.replaceState(null, "", "?id=" + encodeURIComponent(view.competitionId));
       document.title = view.competitionId + " · WCA Competitor List";
       render();
-      if (fileByKey(view.preview).count > 0) return preview(view.preview);
+      if (hasPeople(fileByKey(view.preview))) return preview(view.preview);
     }).catch(function (e) {
       view = null;
       result.innerHTML = "";
       showError("Could not load the competition.", e.message);
-    }).then(function () { setBusy(""); });
+    }).then(function () { setBusy(""); recheck.start(); });
   }
 
   function render() {
@@ -91,9 +112,14 @@
     if (issues.length) {
       html += '<section class="box warn issues">' +
         "<h2>" + issues.length + " first-timer " + plural(issues.length, "name", "names") + " must be fixed on the WCA website first</h2>" +
-        "<p>These competitors are <strong>not in the check-in files</strong>. Fix their names on the WCA website " +
-        "(the competitor can edit it in their WCA profile, or ask a WCA Delegate), then press <strong>Load competition</strong> again. " +
+        "<p>These competitors are at the <strong>end of the first-timer list</strong>, apart from the others. Fix their names on the WCA website " +
+        "(the competitor can edit it in their WCA profile, or ask a WCA Delegate) before you print it. " +
         '<a href="' + esc(view.competitionUrl) + '" target="_blank" rel="noopener">Open the competition on WCA ↗</a></p>' +
+        '<div class="recheck">' + CLOCK_ICON +
+        '<div class="text"><strong>Just fixed a name? It can take about ' + esc(view.wait) + " to show up here.</strong>" +
+        '<div class="hint"><span role="status" data-recheck-status></span>' +
+        "<span data-recheck-next hidden> · checks again by itself in <b></b></span></div></div>" +
+        '<button class="btn ghost" type="button" data-recheck-now>' + RECHECK_ICON + " <span>Check now</span></button></div>" +
         '<div class="issue-actions">' +
         '<a class="btn" href="' + esc(view.registrationsUrl) + '" target="_blank" rel="noopener">Edit registrations on WCA ↗</a>' +
         '<span class="hint">For the competition\'s organizers and Delegates: sign in to WCA first.</span></div>' +
@@ -105,16 +131,16 @@
         "</tbody></table></div></section>";
     }
 
-    var any = view.files.some(function (f) { return f.count > 0; });
+    var any = view.files.some(hasPeople);
     html += '<div class="files-head"><h2>' + esc(view.competitionId) + "</h2>" +
       (any ? '<button class="btn" type="button" data-zip title="Both PDFs in one zip file">' + DOWNLOAD_ICON + "Download both (.zip)</button>" : "") +
       '</div><div class="files">' +
       view.files.map(function (f) {
         return '<div class="file" data-file="' + esc(f.key) + '">' +
           '<div class="label">' + esc(f.label) + "</div>" +
-          '<div class="count">' + f.count + " <span>" + plural(f.count, "competitor", "competitors") + "</span></div>" +
+          '<div class="count">' + f.count + " <span>" + plural(f.count, "competitor", "competitors") + (f.toFix ? " + " + f.toFix + " to fix" : "") + "</span></div>" +
           '<div class="name">' + esc(f.name) + "</div>" +
-          (f.count > 0
+          (hasPeople(f)
             ? '<div class="actions"><button class="btn ghost" type="button" data-preview="' + esc(f.key) + '">Preview</button>' +
               '<button class="btn" type="button" data-download="' + esc(f.key) + '">Download</button></div>'
             : '<p class="empty">No competitors in this list, so there is nothing to download.</p>') +

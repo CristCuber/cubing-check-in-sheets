@@ -12,7 +12,7 @@ There is nothing to install. The page runs in your browser: it reads the competi
 
 1. Enter the competition ID (the last part of the competition's WCA page URL), or paste the whole link.
 2. Press **Load competition**.
-3. If any first-timer names are listed as wrong, fix them on the WCA website, then load the competition again.
+3. If any first-timer names are listed as wrong, fix them on the WCA website. The page checks again by itself every minute, or at once if you press **Check now**.
 4. Preview the lists, then download one PDF or both in a zip file.
 
 ## What you get
@@ -23,12 +23,15 @@ There is nothing to install. The page runs in your browser: it reads the competi
 | `<competition ID>-check-in-returner.pdf` | Competitors with a WCA ID |
 
 - Only accepted registrations are included. Staff who are registered but do not compete are left out.
-- Names are sorted alphabetically and grouped by first letter. Only the English name is printed.
-- The columns are ID, WCA ID, Name, Gender, Country, Sign and Remark. **Sign** and **Remark** are left blank to fill in by hand.
+- Every page shows the competition's name and date, the number of competitors and the page number. At the bottom is the time the data came from WCA, to tell an old print from a new one.
+- Names are sorted alphabetically and grouped by first letter. Accents do not matter: `Łukasz` is under L.
+- The first-timer list shows the ID, name, gender and country. The Thai name, if there is one, is under the English name to compare with an ID card. Local names in other scripts are not printed.
+- The returner list shows the ID, name, WCA ID and country.
+- Both lists have blank **Sign** and **Remark** columns to fill in by hand.
 
 ### First-timer name check
 
-A first-timer whose name has one of these problems is **left out of the PDF** until the name is fixed:
+A first-timer whose name has one of these problems is in a **separate table at the end of the first-timer list** until the name is fixed. The table shows what is wrong and has the same **Sign** and **Remark** columns, so the person can still check in:
 
 | Problem | Example of a correct name |
 |---|---|
@@ -38,7 +41,15 @@ A first-timer whose name has one of these problems is **left out of the PDF** un
 | No English name | `Somchai Jaidee (สมชาย ใจดี)` |
 | A word does not start with a capital letter | `Somchai Jaidee` |
 
-Names of returning competitors are not checked.
+- Names of returning competitors are not checked.
+- Characters that cannot be seen, such as a zero-width space copied along with a name, are left out of the lists.
+- A name in letters that the PDF fonts do not have, such as Chinese, is printed as `(see ID on WCA)` in this table.
+
+### After you fix a name
+
+A fixed name can take about 1 minute to show up, because the WCA website keeps its registration list that long. If that list cannot be read, the names come from the competition's [WCIF](https://github.com/thewca/wcif/blob/stable/specification.md) instead and can be 5 minutes old. The page says how long it can take.
+
+While there are names to fix, the page shows when it last checked and what it found. It waits while you are in another tab, and checks when you come back. When all names are fixed, it says so and stops.
 
 ## Run it on your computer
 
@@ -71,7 +82,7 @@ go build -o dist/wca-competitor-list ./cmd
 | Folder | Contents |
 |---|---|
 | `generater/` | Reads the WCA data, checks names, and makes the PDFs and the zip file |
-| `web/` | The local web page, and the style and theme shared with the GitHub Pages site |
+| `web/` | The local web page. `web/assets/` has the style, the theme and the check for fixed names, shared with the GitHub Pages site |
 | `site/` | The GitHub Pages site and its build script |
 | `cmd/` | The local program; `cmd/wasm/` is the browser version (WebAssembly) |
 

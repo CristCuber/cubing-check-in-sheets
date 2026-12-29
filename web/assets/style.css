@@ -4,6 +4,7 @@
   --line: #e3e6eb; --accent: #1f6feb; --accent-fill: #1f6feb; --accent-dark: #1858c4; --ghost-hover: #eef4ff;
   --warn-bg: #fff7e6; --warn-line: #f5c26b; --warn-head: #fbe7c2; --problem: #b42318;
   --err-bg: #fdecec; --err-line: #f19999;
+  --ok-bg: #e9f7ee; --ok-line: #7cc796; --ok: #17693a;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -11,6 +12,7 @@
   --line: #2b313c; --accent: #4c8dff; --accent-fill: #2f6fdd; --accent-dark: #2563d9; --ghost-hover: #1c2a44;
   --warn-bg: #2a2212; --warn-line: #7a5a1c; --warn-head: #3a2e14; --problem: #ff8a80;
   --err-bg: #2c1618; --err-line: #7d3236;
+  --ok-bg: #12261a; --ok-line: #2f6b45; --ok: #7ddc9f;
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
@@ -36,6 +38,8 @@ input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px;
 .box { margin-top: 20px; padding: 12px 16px; border-radius: 8px; border: 1px solid; }
 .error { background: var(--err-bg); border-color: var(--err-line); }
 .warn { background: var(--warn-bg); border-color: var(--warn-line); }
+.ok { background: var(--ok-bg); border-color: var(--ok-line); }
+.ok strong { color: var(--ok); }
 .issues h2 { margin: 0 0 4px; font-size: 18px; }
 .issues p { margin: 0 0 12px; }
 .issues p a { color: var(--accent); font-weight: 600; }
@@ -49,6 +53,15 @@ input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px;
 .issues .wcaname { font-weight: 600; white-space: pre-wrap; }
 .issues td:first-child { white-space: nowrap; }
 .issues .problem { color: var(--problem); font-weight: 600; }
+.recheck { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin: 0 0 12px; padding: 12px 14px; background: var(--card); border: 1px solid var(--warn-line); border-left-width: 5px; border-radius: 8px; }
+.recheck > svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.recheck .text { flex: 1 1 300px; }
+.recheck strong { font-size: 16px; }
+.recheck .hint { margin: 0; font-variant-numeric: tabular-nums; }
+.recheck .hint b { color: var(--text); }
+.recheck .spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .recheck .spin { animation: none; } }
 .files-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 28px 0 12px; }
 h2 { font-size: 19px; margin: 0; }
 .btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }

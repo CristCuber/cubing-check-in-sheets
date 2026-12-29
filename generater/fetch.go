@@ -8,6 +8,8 @@ package generater
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,27 +21,52 @@ import (
 )
 
 type Gen struct {
-	client  *http.Client
-	wcifURL string // with %s for the competition id
+	client           *http.Client
+	wcifURL          string // with %s for the competition id
+	registrationsURL string // the same
 }
 
 func NewGenerater() *Gen {
-	return &Gen{client: &http.Client{Timeout: 30 * time.Second}, wcifURL: wcifURL}
+	return &Gen{client: &http.Client{}, wcifURL: wcifURL, registrationsURL: registrationsURL}
 }
 
-// Generate downloads the public WCIF of a competition and builds its check-in
+// Generate downloads the public data of a competition and builds its check-in
 // files. id may also be a link to the competition's WCA page.
 func (g *Gen) Generate(id string) (*Result, error) {
 	id = ParseCompetitionID(id)
 	if id == "" {
 		return nil, ErrNoID
 	}
-	resp, err := g.client.Get(fmt.Sprintf(g.wcifURL, url.PathEscape(id)))
+	registrations := make(chan Answer, 1)
+	go func() {
+		// The WCIF can do without it, so do not wait long.
+		a, _ := g.get(g.registrationsURL, id, 10*time.Second)
+		registrations <- a
+	}()
+	wcif, err := g.get(g.wcifURL, id, 30*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("call wcif: %w", err)
 	}
+	return Parse(id, wcif, <-registrations)
+}
+
+func (g *Gen) get(format, id string, timeout time.Duration) (Answer, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf(format, url.PathEscape(id)), nil)
+	if err != nil {
+		return Answer{}, err
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return Answer{}, err
+	}
 	defer resp.Body.Close()
-	return ParseWCIF(id, resp.StatusCode, resp.Body)
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return Answer{}, err
+	}
+	return Answer{resp.StatusCode, bytes.NewReader(body)}, nil
 }
 
 // GenerateNameList asks for a competition id on the terminal and writes the
@@ -58,7 +85,8 @@ func (g *Gen) GenerateNameList() error {
 		fmt.Printf("++++++++ [error] competitor %d has wrong name: %s. %s (%s)\n", n.RegistrantID, n.Name, n.Problem, n.Fix)
 	}
 	if len(res.NameIssues) > 0 {
-		fmt.Println("These competitors are left out of the files: fix their names on the WCA website and run again.")
+		fmt.Println("These competitors are at the end of the first-timer list: fix their names on the WCA website and run again.")
+		fmt.Printf("A fixed name can take about %s to show up here.\n", res.Wait())
 	}
 
 	exePath, err := os.Executable()
