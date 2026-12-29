@@ -270,7 +270,7 @@ func TestWriteZip(t *testing.T) {
 }
 
 func TestWCIFURL(t *testing.T) {
-	if got, want := WCIFURL("My Comp"), "https://www.worldcubeassociation.org/api/v0/competitions/My%20Comp/wcif/public"; got != want {
+	if got, want := WCIFURL("My Comp"), "https://www.worldcubeassociation.org/api/v0/competitions/My%20Comp/wcif/version/2"; got != want {
 		t.Errorf("WCIFURL() = %q, want %q", got, want)
 	}
 }
