@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 
-	"wca-competitor-list/generater"
-	"wca-competitor-list/web"
+	"cubing-check-in-sheets/generater"
+	"cubing-check-in-sheets/web"
 )
 
 func main() {

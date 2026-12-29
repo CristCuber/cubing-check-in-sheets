@@ -96,7 +96,7 @@
       view = JSON.parse(json);
       input.value = view.competitionId;
       history.replaceState(null, "", "?id=" + encodeURIComponent(view.competitionId));
-      document.title = view.competitionId + " · WCA Competitor List";
+      document.title = view.competitionId + " · Cubing Check-in Sheets";
       render();
       if (hasPeople(fileByKey(view.preview))) return preview(view.preview);
     }).catch(function (e) {

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the GitHub Pages site into dist/ (or the folder given):
-# the page, the shared style and theme script, and the generator as WebAssembly.
+# the page, the shared style, scripts and icons, and the generator as WebAssembly.
 set -eu
 cd "$(dirname "$0")/.."
 out=${1:-dist}

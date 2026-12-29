@@ -20,7 +20,7 @@ import (
 	"strings"
 	"syscall/js"
 
-	"wca-competitor-list/generater"
+	"cubing-check-in-sheets/generater"
 )
 
 // current is the last loaded competition, whose files pdf and zip make.

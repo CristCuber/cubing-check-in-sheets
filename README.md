@@ -1,10 +1,10 @@
-# WCA Competitor List
+# Cubing Check-in Sheets
 
 English | [ภาษาไทย](README.th.md)
 
 Makes printable check-in lists (PDF) for a [World Cube Association](https://www.worldcubeassociation.org/) competition.
 
-**Open it here: https://cristcuber.github.io/wca-competitor-list/**
+**Open it here: https://cristcuber.github.io/cubing-check-in-sheets/**
 
 There is nothing to install. The page runs in your browser: it reads the competitor list from the WCA website and makes the PDFs on your device.
 
@@ -70,11 +70,11 @@ This opens a local version of the page at http://127.0.0.1:8080, or on a free po
 Build the program before you use `-cli`. With `go run`, the program is in a temporary folder, and so are the PDFs.
 
 ```bash
-go build -o dist/wca-competitor-list ./cmd
+go build -o dist/cubing-check-in-sheets ./cmd
 ```
 
 ```bash
-./dist/wca-competitor-list -cli
+./dist/cubing-check-in-sheets -cli
 ```
 
 ## Development
