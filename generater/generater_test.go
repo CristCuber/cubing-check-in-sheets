@@ -116,7 +116,7 @@ func TestBuild(t *testing.T) {
 	accepted := Registration{Status: "accepted"}
 	comp := &Competition{ID: "TestOpen2026", Persons: []Person{
 		{Name: "Zed Last(ซี)", RegistrantID: 1, Registration: accepted},
-		{Name: "Somchai Jaidee (สมชาย ใจดี)", RegistrantID: 2, Gender: "m", CountryISO2: "TH", Registration: Registration{Status: "accepted", AdminNote: "paid"}},
+		{Name: "Somchai Jaidee (สมชาย ใจดี)", RegistrantID: 2, Gender: "m", CountryISO2: "TH", Registration: accepted},
 		{Name: "de Souza Ana", WCAID: "2019SOUZ01", RegistrantID: 3, Registration: accepted},
 		{Name: "Anna Smith", WCAID: "2015SMIT01", RegistrantID: 4, Gender: "f", CountryISO2: "US", Registration: accepted},
 		{Name: "Bob Pending", RegistrantID: 5, Registration: Registration{Status: "pending"}},
@@ -146,11 +146,11 @@ func TestBuild(t *testing.T) {
 		}
 	})
 
-	t.Run("first-timers have a correct name, are sorted and keep the admin note", func(t *testing.T) {
+	t.Run("first-timers have a correct name, are sorted and have empty Sign and Remark", func(t *testing.T) {
 		f, _ := res.File("first-timer")
 		want := [][]string{
 			{"10", "", "Bea Brown", "Female", "", "", ""},
-			{"2", "", "Somchai Jaidee", "Male", "TH", "", "paid"},
+			{"2", "", "Somchai Jaidee", "Male", "TH", "", ""},
 		}
 		if !reflect.DeepEqual(f.Rows, want) {
 			t.Errorf("rows = %v, want %v", f.Rows, want)
@@ -270,7 +270,7 @@ func TestWriteZip(t *testing.T) {
 }
 
 func TestWCIFURL(t *testing.T) {
-	if got, want := WCIFURL("My Comp"), "https://www.worldcubeassociation.org/api/v0/competitions/My%20Comp/wcif/public"; got != want {
+	if got, want := WCIFURL("My Comp"), "https://www.worldcubeassociation.org/api/v0/competitions/My%20Comp/wcif/version/2"; got != want {
 		t.Errorf("WCIFURL() = %q, want %q", got, want)
 	}
 }
