@@ -114,6 +114,9 @@ func TestCheckName(t *testing.T) {
 
 func TestBuild(t *testing.T) {
 	accepted := Registration{Status: "accepted"}
+	yes, no := true, false
+	competing := Registration{Status: "accepted", IsCompeting: &yes}
+	staff := Registration{Status: "accepted", IsCompeting: &no}
 	comp := &Competition{ID: "TestOpen2026", Persons: []Person{
 		{Name: "Zed Last(ซี)", RegistrantID: 1, Registration: accepted},
 		{Name: "Somchai Jaidee (สมชาย ใจดี)", RegistrantID: 2, Gender: "m", CountryISO2: "TH", Registration: accepted},
@@ -124,7 +127,11 @@ func TestBuild(t *testing.T) {
 		{Name: "Dan Noregistration", RegistrantID: 7},
 		{Name: "Mono", WCAID: "2010MONO01", RegistrantID: 8, Registration: accepted}, // returners' names are not checked
 		{Name: "Mono", RegistrantID: 9, Registration: accepted},
-		{Name: "Bea Brown", RegistrantID: 10, Gender: "f", Registration: accepted},
+		{Name: "Bea Brown", RegistrantID: 10, Gender: "f", Registration: competing},
+		// Staff who do not compete are in no file, and their names are not checked.
+		{Name: "Staff Newcomer", RegistrantID: 11, Registration: staff},
+		{Name: "Staff Returner", WCAID: "2012STAF01", RegistrantID: 12, Registration: staff},
+		{Name: "Staffteam", RegistrantID: 13, Registration: staff},
 	}}
 	res := build(comp)
 

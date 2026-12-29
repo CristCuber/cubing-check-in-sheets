@@ -22,7 +22,7 @@ There is nothing to install. The page runs in your browser: it reads the competi
 | `<competition ID>-check-in-first-timer.pdf` | Competitors without a WCA ID |
 | `<competition ID>-check-in-returner.pdf` | Competitors with a WCA ID |
 
-- Only accepted registrations are included.
+- Only accepted registrations are included. Staff who are registered but do not compete are left out.
 - Names are sorted alphabetically and grouped by first letter. Only the English name is printed.
 - The columns are ID, WCA ID, Name, Gender, Country, Sign and Remark. **Sign** and **Remark** are left blank to fill in by hand.
 
