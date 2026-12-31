@@ -88,6 +88,8 @@ go build -o dist/cubing-check-in-sheets ./cmd
 
 The page exists twice: `web/index.html` (local) and `site/index.html` with `site/app.js` (GitHub Pages). Change both to keep them the same.
 
+Before every release, raise the version next to the title in both, and give the commit the same git tag.
+
 Run the tests:
 
 ```bash

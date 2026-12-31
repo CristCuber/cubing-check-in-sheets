@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -372,5 +373,29 @@ func TestZip(t *testing.T) {
 
 	if rec := get(t, h, "/zip?id=NoSuchComp"); rec.Code != http.StatusBadGateway {
 		t.Errorf("unknown competition: status %d, want 502", rec.Code)
+	}
+}
+
+// The page exists twice, so the version is written twice.
+func TestBothPagesShowTheSameVersion(t *testing.T) {
+	version := regexp.MustCompile(`<h1>Cubing Check-in Sheets <span class="version">Version (\d+\.\d+)</span></h1>`)
+
+	rec := httptest.NewRecorder()
+	Handler(&fakeGen{calls: map[string]int{}}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	local := version.FindStringSubmatch(rec.Body.String())
+	if local == nil {
+		t.Fatal("the local page does not show its version next to the title")
+	}
+
+	site, err := os.ReadFile("../site/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	online := version.FindStringSubmatch(string(site))
+	if online == nil {
+		t.Fatal("the GitHub Pages page does not show its version next to the title")
+	}
+	if local[1] != online[1] {
+		t.Errorf("version = %s in web/index.html, %s in site/index.html", local[1], online[1])
 	}
 }
