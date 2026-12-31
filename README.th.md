@@ -88,6 +88,8 @@ go build -o dist/cubing-check-in-sheets ./cmd
 
 หน้าเว็บมีสองชุด คือ `web/index.html` (ในเครื่อง) และ `site/index.html` กับ `site/app.js` (GitHub Pages) ถ้าแก้ต้องแก้ทั้งสองชุดให้ตรงกัน
 
+ก่อนออกเวอร์ชันใหม่ทุกครั้ง ให้เพิ่มเลขเวอร์ชันข้างชื่อหน้าเว็บทั้งสองชุด และติด git tag เลขเดียวกันที่ commit นั้น
+
 รันเทสต์:
 
 ```bash
